@@ -53,7 +53,22 @@
 
   /* ---------- аналитика (лог в панели) ---------- */
   const evList = $('#events');
+  // Яндекс Метрика: события прототипа уходят целями, крупные переходы — виртуальными страницами (сайт одностраничный)
+  const YM_ID = 114753777;
+  const YM_SKIP = new Set(['demo_cursor_click']);   // демо-курсор кликает сам — это не действия проверяющего
+  function ymSend(name, params) {
+    if (typeof window.ym !== 'function' || YM_SKIP.has(name)) return;
+    let goal = name;
+    if (name === 'description_open' && params.from === 'panel') goal = 'about_open';   // лист «О решении», а не «Описание» под видео
+    try {
+      ym(YM_ID, 'reachGoal', goal, params);
+      const page = { about_open: '#about', spec_open: '#spec', settings_open: '#settings', continue_list_open: '#list', history_list_open: '#history' }[goal]
+        || (goal === 'video_open' ? '#video/' + (params.video_id || '') : null);
+      if (page) ym(YM_ID, 'hit', location.pathname + page, { title: document.title + ' · ' + page.slice(1) });
+    } catch (e) { /* аналитика не должна ломать прототип */ }
+  }
   function track(name, params = {}) {
+    ymSend(name, params);
     const empty = $('.events__empty', evList); if (empty) empty.remove();
     const cnt = $('#evCount'); if (cnt) { cnt.hidden = false; cnt.textContent = evList.children.length + 1; }
     const li = document.createElement('li');
@@ -706,7 +721,7 @@
     track(on ? 'recap_autoshow_on' : 'recap_autoshow_off', { reason: 'settings' });
     snack(on ? 'Пересказ снова будет появляться, когда вы вернётесь к видео' : 'Пересказ больше не будет появляться сам. Он всегда под кнопкой ✦');
   }
-  $('#moeSettings').addEventListener('click', () => { showView(viewSettings); $('#viewSettings .scroll').scrollTop = 0; });
+  $('#moeSettings').addEventListener('click', () => { showView(viewSettings); $('#viewSettings .scroll').scrollTop = 0; track('settings_open'); });
   $('#setBack').addEventListener('click', () => showView(viewMoe));
   $('#setRecap').addEventListener('click', () => setAutoshowSetting(!S.autoshowSetting));
 
@@ -1169,6 +1184,24 @@
 
   /* ---------- листы поверх сайта: «О решении» и «Спецификация» ---------- */
   let sheetReturnFocus = null;
+  // Сколько времени читали каждый лист: копим секунды, пока лист открыт и вкладка видна, и отдаём сумму в параметры визита Метрики
+  const sheetSeconds = { 'О решении': 0, 'Спецификация': 0 };
+  const sheetName = layer => (layer.id === 'specLayer' ? 'Спецификация' : 'О решении');
+  function sheetTimerStart(layer) { layer._openedAt = performance.now(); }
+  function sheetTimerFlush(layer) {
+    if (!layer._openedAt) return;
+    sheetSeconds[sheetName(layer)] += (performance.now() - layer._openedAt) / 1000;
+    layer._openedAt = null;
+    if (typeof window.ym === 'function') {
+      const rounded = {};
+      Object.entries(sheetSeconds).forEach(([k, v]) => { if (v >= 1) rounded[k] = Math.round(v); });
+      try { ym(YM_ID, 'params', { 'Время на листах, с': rounded }); } catch (e) { /* аналитика не должна ломать прототип */ }
+    }
+  }
+  document.addEventListener('visibilitychange', () => {
+    $$('.doc-layer.is-open').forEach(l => (document.hidden ? sheetTimerFlush(l) : sheetTimerStart(l)));
+  });
+  addEventListener('pagehide', () => $$('.doc-layer.is-open').forEach(sheetTimerFlush));
   function openLayer(layer, scrollEl, event) {
     $$('.doc-layer.is-open').forEach(l => closeLayer(l, false));
     sheetReturnFocus = sheetReturnFocus || document.activeElement;
@@ -1177,10 +1210,12 @@
     layer.classList.add('is-open'); layer.setAttribute('aria-hidden', 'false');
     document.body.classList.add('doc-open');
     setTimeout(() => $('.doc', layer).focus({ preventScroll: true }), 50);
+    sheetTimerStart(layer);
     track(event, { from: 'panel' });
   }
   function closeLayer(layer, restoreFocus = true) {
     if (!layer.classList.contains('is-open')) return;
+    sheetTimerFlush(layer);
     layer.classList.remove('is-open'); layer.setAttribute('aria-hidden', 'true');
     if (!$('.doc-layer.is-open')) document.body.classList.remove('doc-open');
     if (restoreFocus && sheetReturnFocus && sheetReturnFocus.focus) { sheetReturnFocus.focus({ preventScroll: true }); sheetReturnFocus = null; }
@@ -1204,7 +1239,7 @@
       e.preventDefault();
       scroll.scrollTo({ top: $('#' + a.dataset.to).offsetTop - offset() - 4, behavior: 'smooth' });
     }));
-    let cur = null, raf = 0;
+    let cur = null, raf = 0, maxRead = 0;
     const place = (instant) => {
       const li = cur.parentElement;   // координаты считаем от пункта списка: ссылка внутри него стоит в нуле
       if (instant) ind.style.transition = 'none';
@@ -1226,6 +1261,7 @@
       cur = next;
       cur.classList.toggle('is-on', true);
       place(instant === true);
+      if (idx > maxRead) { maxRead = idx; ymSend('doc_read', { doc: layer.id === 'specLayer' ? 'spec' : 'about', section: idx + 1, title: label(heads[idx]) }); }
       if (!wide() && ol.scrollWidth > ol.clientWidth) ol.scrollTo({ left: cur.parentElement.offsetLeft - 16, behavior: instant === true ? 'auto' : 'smooth' });
     };
     scroll.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(() => spy(false)); }, { passive: true });
