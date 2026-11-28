@@ -1634,3 +1634,5 @@ body[data-mode="after"] .set__row.only-after { display: flex; }
 .doc__time--card { padding: 18px 20px; border-radius: 18px; background: var(--d-tile); }
 .doc__time--card > b { font-size: 28px; }
 .doc__time--card > span { margin-top: 4px; }
+/* декоративный выключатель в настройках выглядит как обычный включённый, как в приложении */
+.set__sw.is-static { opacity: 1; }
