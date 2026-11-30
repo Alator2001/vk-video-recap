@@ -354,7 +354,10 @@
   // промежутки между пунктами не сбрасывают её, а уход со списка гасит с небольшой задержкой — без мигания при быстром движении мыши.
   let hlCh = -1, hlOffT;
   const setHl = i => { if (i === hlCh) return; hlCh = i; highlightChapter(i); };
+  // Пока шторка уезжает вниз после нажатия, пункты проплывают под неподвижной мышью и шлют pointerover.
+  // Подсвечиваем только в открытой шторке — иначе на долю секунды загорается чужая глава.
   $('#sheetBody').addEventListener('pointerover', e => {
+    if (!S.sheetOpen) return;
     const it = e.target.closest('.recap__item'); if (!it) return;
     clearTimeout(hlOffT); setHl(+it.dataset.ch);
   });
